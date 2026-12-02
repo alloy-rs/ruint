@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wrong `CompactRefUint::size_hint` for `Uint`s other than 256 bits, which made SCALE compact encoding panic for wider ones ([#702])
 - Wrong `wrapping_from` result and `ValueNegative` payload for negative `BigInt`s with the `num-bigint` feature ([#704])
 - Unused `const_select_unpredictable` feature error with the `nightly` feature on recent nightlies ([#709])
+- `Uint::BYTES`, and the byte views and encoders sized by it, compiling for a `Uint<BITS, LIMBS>` with mismatched `LIMBS`, such as one built with `bytemuck::Zeroable::zeroed` ([#718])
 
 [#681]: https://github.com/alloy-rs/ruint/pull/681
 [#683]: https://github.com/alloy-rs/ruint/pull/683
@@ -46,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#702]: https://github.com/alloy-rs/ruint/pull/702
 [#704]: https://github.com/alloy-rs/ruint/pull/704
 [#709]: https://github.com/alloy-rs/ruint/pull/709
+[#718]: https://github.com/alloy-rs/ruint/pull/718
 
 ## [1.21.0] - 2026-10-20
 
