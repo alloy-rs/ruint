@@ -166,9 +166,12 @@ impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
         }
         // Montgomery multiplication works on all limbs, so it only pays when
         // the top limb is in use, and `mul_mod` has a faster path for `MAX`.
+        // `mul_mod` also skips zero limbs, so it wins when a narrow base and a
+        // short exponent keep the powers below the modulus for most steps.
         if modulus.limbs[0] & 1 == 1
             && modulus.limbs[LIMBS - 1] != 0
             && !(BITS.is_multiple_of(64) && modulus == Self::MAX)
+            && exp.saturating_to::<usize>() >= 2 * modulus.bit_len() / self.bit_len().max(1)
         {
             return self.pow_mod_odd(exp, modulus);
         }
@@ -492,18 +495,20 @@ mod tests {
 
             let config = Config { cases: 10, ..Default::default() };
             proptest!(config, |(a: U, e: U, m: U, shift in 0..BITS)| {
-                // Cover even, odd, short and full-width moduli, and the bases
-                // with shortcuts.
+                // Cover even, odd, short and full-width moduli, and the narrow
+                // bases and short exponents that pick the `mul_mod` path.
                 for m in [m, m | U::ONE, (m >> shift) | U::ONE, U::MAX] {
-                    for a in [a, U::ZERO, U::ONE] {
-                        let mut expected = U::ONE.reduce_mod(m);
-                        for i in (0..BITS).rev() {
-                            expected = expected.mul_mod(expected, m);
-                            if e.bit(i) {
-                                expected = expected.mul_mod(a, m);
+                    for a in [a, a >> shift, U::ZERO, U::ONE] {
+                        for e in [e, e >> shift] {
+                            let mut expected = U::ONE.reduce_mod(m);
+                            for i in (0..BITS).rev() {
+                                expected = expected.mul_mod(expected, m);
+                                if e.bit(i) {
+                                    expected = expected.mul_mod(a, m);
+                                }
                             }
+                            assert_eq!(a.pow_mod(e, m), expected);
                         }
-                        assert_eq!(a.pow_mod(e, m), expected);
                     }
                 }
             });
