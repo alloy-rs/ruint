@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Use Montgomery multiplication in `pow_mod` for odd moduli ([#721])
 - Optimize `rlp` `Encodable` for `Uint` of more than two limbs and at most 55 bytes by writing the header and the payload with one `put_slice` ([#697])
 
 ### Fixed
@@ -46,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#702]: https://github.com/alloy-rs/ruint/pull/702
 [#704]: https://github.com/alloy-rs/ruint/pull/704
 [#709]: https://github.com/alloy-rs/ruint/pull/709
+[#721]: https://github.com/alloy-rs/ruint/pull/721
 
 ## [1.21.0] - 2026-10-20
 

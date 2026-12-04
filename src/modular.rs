@@ -1,4 +1,4 @@
-use crate::{Uint, algorithms};
+use crate::{Uint, algorithms, aliases::U64};
 
 // FEATURE: sub_mod, neg_mod, div_mod, root_mod
 // See <https://en.wikipedia.org/wiki/Cipolla's_algorithm>
@@ -164,6 +164,17 @@ impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
         if BITS == 0 || modulus <= Self::ONE {
             return Self::ZERO;
         }
+        // Montgomery multiplication works on all limbs, so it only pays when
+        // the top limb is in use, and `mul_mod` has a faster path for `MAX`.
+        // `mul_mod` also skips zero limbs, so it wins when a narrow base and a
+        // short exponent keep the powers below the modulus for most steps.
+        if modulus.limbs[0] & 1 == 1
+            && modulus.limbs[LIMBS - 1] != 0
+            && !(BITS.is_multiple_of(64) && modulus == Self::MAX)
+            && exp.saturating_to::<usize>() >= 2 * modulus.bit_len() / self.bit_len().max(1)
+        {
+            return self.pow_mod_odd(exp, modulus);
+        }
 
         // Exponentiation by squaring
         let mut result = Self::ONE;
@@ -178,6 +189,39 @@ impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
             exp >>= 1;
         }
         result
+    }
+
+    /// Exponentiation by squaring in Montgomery form, which requires an odd
+    /// modulus greater than one.
+    #[inline(never)]
+    fn pow_mod_odd(self, exp: Self, modulus: Self) -> Self {
+        if exp.is_zero() {
+            return Self::ONE;
+        }
+        // Montgomery form gives no shortcut for these, unlike `mul_mod`.
+        if self <= Self::ONE {
+            return self;
+        }
+        let inv = U64::from(modulus.limbs[0])
+            .inv_ring()
+            .unwrap()
+            .wrapping_neg()
+            .limbs[0];
+
+        // Convert to Montgomery form: `self * 2^(64 * LIMBS) mod modulus`.
+        let mut numerator = [[0; LIMBS]; 2];
+        numerator[1] = self.limbs;
+        let mut base = modulus;
+        algorithms::div::div_inlined(numerator.as_flattened_mut(), &mut base.limbs);
+
+        let mut result = base;
+        for i in (0..exp.bit_len() - 1).rev() {
+            result = result.square_redc(modulus, inv);
+            if exp.bit(i) {
+                result = result.mul_redc(base, modulus, inv);
+            }
+        }
+        result.mul_redc(Self::ONE, modulus, inv)
     }
 
     /// Compute $\mod{\mathtt{self}^{-1}}_{\mathtt{modulus}}$.
@@ -286,7 +330,7 @@ impl<const LIMBS: usize> Product<LIMBS> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{aliases::U64, const_for, nlimbs};
+    use crate::{const_for, nlimbs};
     use proptest::{prop_assume, proptest, test_runner::Config};
 
     #[test]
@@ -439,6 +483,39 @@ mod tests {
     }
 
     #[test]
+    fn test_pow_mod() {
+        const_for!(BITS in NON_ZERO {
+            const LIMBS: usize = nlimbs(BITS);
+            type U = Uint<BITS, LIMBS>;
+
+            // Too slow.
+            if LIMBS > 8 {
+                return;
+            }
+
+            let config = Config { cases: 10, ..Default::default() };
+            proptest!(config, |(a: U, e: U, m: U, shift in 0..BITS)| {
+                // Cover even, odd, short and full-width moduli, and the narrow
+                // bases and short exponents that pick the `mul_mod` path.
+                for m in [m, m | U::ONE, (m >> shift) | U::ONE, U::MAX] {
+                    for a in [a, a >> shift, U::ZERO, U::ONE] {
+                        for e in [e, e >> shift] {
+                            let mut expected = U::ONE.reduce_mod(m);
+                            for i in (0..BITS).rev() {
+                                expected = expected.mul_mod(expected, m);
+                                if e.bit(i) {
+                                    expected = expected.mul_mod(a, m);
+                                }
+                            }
+                            assert_eq!(a.pow_mod(e, m), expected);
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    #[test]
     fn test_inv() {
         const_for!(BITS in NON_ZERO {
             const LIMBS: usize = nlimbs(BITS);
@@ -461,7 +538,7 @@ mod tests {
                 if let Some(inv) = U64::from(m.as_limbs()[0]).inv_ring() {
                     let inv = (-inv).as_limbs()[0];
 
-                    let r = U::from(2).pow_mod(U::from(64 * LIMBS), m);
+                    let r = (0..64 * LIMBS).fold(U::ONE, |r, _| r.add_mod(r, m));
                     let ar = a.mul_mod(r, m);
                     let br = b.mul_mod(r, m);
                     // TODO: Test for larger (>= m) values of a, b.
@@ -484,7 +561,7 @@ mod tests {
                 if let Some(inv) = U64::from(m.as_limbs()[0]).inv_ring() {
                     let inv = (-inv).as_limbs()[0];
 
-                    let r = U::from(2).pow_mod(U::from(64 * LIMBS), m);
+                    let r = (0..64 * LIMBS).fold(U::ONE, |r, _| r.add_mod(r, m));
                     let ar = a.mul_mod(r, m);
                     // TODO: Test for larger (>= m) values of a, b.
 
