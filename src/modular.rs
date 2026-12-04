@@ -164,7 +164,12 @@ impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
         if BITS == 0 || modulus <= Self::ONE {
             return Self::ZERO;
         }
-        if modulus.limbs[0] & 1 == 1 {
+        // Montgomery multiplication works on all limbs, so it only pays when
+        // the top limb is in use, and `mul_mod` has a faster path for `MAX`.
+        if modulus.limbs[0] & 1 == 1
+            && modulus.limbs[LIMBS - 1] != 0
+            && !(BITS.is_multiple_of(64) && modulus == Self::MAX)
+        {
             return self.pow_mod_odd(exp, modulus);
         }
 
@@ -482,9 +487,9 @@ mod tests {
             }
 
             let config = Config { cases: 10, ..Default::default() };
-            proptest!(config, |(a: U, e: U, m: U)| {
-                // Cover even, odd and full-width moduli.
-                for m in [m, m | U::ONE, U::MAX] {
+            proptest!(config, |(a: U, e: U, m: U, shift in 0..BITS)| {
+                // Cover even, odd, short and full-width moduli.
+                for m in [m, m | U::ONE, (m >> shift) | U::ONE, U::MAX] {
                     let mut expected = U::ONE.reduce_mod(m);
                     for i in (0..BITS).rev() {
                         expected = expected.mul_mod(expected, m);
@@ -521,7 +526,7 @@ mod tests {
                 if let Some(inv) = U64::from(m.as_limbs()[0]).inv_ring() {
                     let inv = (-inv).as_limbs()[0];
 
-                    let r = U::from(2).pow_mod(U::from(64 * LIMBS), m);
+                    let r = (0..64 * LIMBS).fold(U::ONE, |r, _| r.add_mod(r, m));
                     let ar = a.mul_mod(r, m);
                     let br = b.mul_mod(r, m);
                     // TODO: Test for larger (>= m) values of a, b.
@@ -544,7 +549,7 @@ mod tests {
                 if let Some(inv) = U64::from(m.as_limbs()[0]).inv_ring() {
                     let inv = (-inv).as_limbs()[0];
 
-                    let r = U::from(2).pow_mod(U::from(64 * LIMBS), m);
+                    let r = (0..64 * LIMBS).fold(U::ONE, |r, _| r.add_mod(r, m));
                     let ar = a.mul_mod(r, m);
                     // TODO: Test for larger (>= m) values of a, b.
 
