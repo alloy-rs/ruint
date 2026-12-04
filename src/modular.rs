@@ -1,4 +1,4 @@
-use crate::{Uint, algorithms};
+use crate::{Uint, algorithms, aliases::U64};
 
 // FEATURE: sub_mod, neg_mod, div_mod, root_mod
 // See <https://en.wikipedia.org/wiki/Cipolla's_algorithm>
@@ -164,6 +164,9 @@ impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
         if BITS == 0 || modulus <= Self::ONE {
             return Self::ZERO;
         }
+        if modulus.limbs[0] & 1 == 1 {
+            return self.pow_mod_odd(exp, modulus);
+        }
 
         // Exponentiation by squaring
         let mut result = Self::ONE;
@@ -178,6 +181,35 @@ impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
             exp >>= 1;
         }
         result
+    }
+
+    /// Exponentiation by squaring in Montgomery form, which requires an odd
+    /// modulus greater than one.
+    #[inline(never)]
+    fn pow_mod_odd(self, exp: Self, modulus: Self) -> Self {
+        if exp.is_zero() {
+            return Self::ONE;
+        }
+        let inv = U64::from(modulus.limbs[0])
+            .inv_ring()
+            .unwrap()
+            .wrapping_neg()
+            .limbs[0];
+
+        // Convert to Montgomery form: `self * 2^(64 * LIMBS) mod modulus`.
+        let mut numerator = [[0; LIMBS]; 2];
+        numerator[1] = self.limbs;
+        let mut base = modulus;
+        algorithms::div::div_inlined(numerator.as_flattened_mut(), &mut base.limbs);
+
+        let mut result = base;
+        for i in (0..exp.bit_len() - 1).rev() {
+            result = result.square_redc(modulus, inv);
+            if exp.bit(i) {
+                result = result.mul_redc(base, modulus, inv);
+            }
+        }
+        result.mul_redc(Self::ONE, modulus, inv)
     }
 
     /// Compute $\mod{\mathtt{self}^{-1}}_{\mathtt{modulus}}$.
@@ -434,6 +466,34 @@ mod tests {
                 // TODO: a^(b+c) = a^b * a^c. Which requires carmichael fn.
                 // TODO: (a^b)^c = a^(b * c). Which requires carmichael fn.
                 assert_eq!(a.mul_mod(b, m).pow_mod(c, m), a.pow_mod(c, m).mul_mod(b.pow_mod(c, m), m));
+            });
+        });
+    }
+
+    #[test]
+    fn test_pow_mod() {
+        const_for!(BITS in NON_ZERO {
+            const LIMBS: usize = nlimbs(BITS);
+            type U = Uint<BITS, LIMBS>;
+
+            // Too slow.
+            if LIMBS > 8 {
+                return;
+            }
+
+            let config = Config { cases: 10, ..Default::default() };
+            proptest!(config, |(a: U, e: U, m: U)| {
+                // Cover even, odd and full-width moduli.
+                for m in [m, m | U::ONE, U::MAX] {
+                    let mut expected = U::ONE.reduce_mod(m);
+                    for i in (0..BITS).rev() {
+                        expected = expected.mul_mod(expected, m);
+                        if e.bit(i) {
+                            expected = expected.mul_mod(a, m);
+                        }
+                    }
+                    assert_eq!(a.pow_mod(e, m), expected);
+                }
             });
         });
     }
