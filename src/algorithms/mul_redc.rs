@@ -67,7 +67,6 @@ pub fn mul_redc<const N: usize>(a: [u64; N], b: [u64; N], modulus: [u64; N], inv
 /// Requires that `a` is less than `modulus`.
 #[inline]
 #[must_use]
-#[allow(clippy::cast_possible_truncation)]
 pub fn square_redc<const N: usize>(a: [u64; N], modulus: [u64; N], inv: u64) -> [u64; N] {
     debug_assert_eq!(inv.wrapping_mul(modulus[0]), u64::MAX);
     debug_assert_eq!(cmp(&a, &modulus), Ordering::Less);
