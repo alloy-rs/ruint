@@ -195,6 +195,10 @@ impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
         if exp.is_zero() {
             return Self::ONE;
         }
+        // Montgomery form gives no shortcut for these, unlike `mul_mod`.
+        if self <= Self::ONE {
+            return self;
+        }
         let inv = U64::from(modulus.limbs[0])
             .inv_ring()
             .unwrap()
@@ -488,16 +492,19 @@ mod tests {
 
             let config = Config { cases: 10, ..Default::default() };
             proptest!(config, |(a: U, e: U, m: U, shift in 0..BITS)| {
-                // Cover even, odd, short and full-width moduli.
+                // Cover even, odd, short and full-width moduli, and the bases
+                // with shortcuts.
                 for m in [m, m | U::ONE, (m >> shift) | U::ONE, U::MAX] {
-                    let mut expected = U::ONE.reduce_mod(m);
-                    for i in (0..BITS).rev() {
-                        expected = expected.mul_mod(expected, m);
-                        if e.bit(i) {
-                            expected = expected.mul_mod(a, m);
+                    for a in [a, U::ZERO, U::ONE] {
+                        let mut expected = U::ONE.reduce_mod(m);
+                        for i in (0..BITS).rev() {
+                            expected = expected.mul_mod(expected, m);
+                            if e.bit(i) {
+                                expected = expected.mul_mod(a, m);
+                            }
                         }
+                        assert_eq!(a.pow_mod(e, m), expected);
                     }
-                    assert_eq!(a.pow_mod(e, m), expected);
                 }
             });
         });
