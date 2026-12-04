@@ -323,7 +323,7 @@ impl<const LIMBS: usize> Product<LIMBS> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{aliases::U64, const_for, nlimbs};
+    use crate::{const_for, nlimbs};
     use proptest::{prop_assume, proptest, test_runner::Config};
 
     #[test]
