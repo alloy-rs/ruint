@@ -9,7 +9,12 @@ use alloc::{borrow::Cow, vec::Vec};
 impl<const BITS: usize, const LIMBS: usize> Uint<BITS, LIMBS> {
     /// The size of this integer type in bytes. Note that some bits may be
     /// forced zero if BITS is not cleanly divisible by eight.
-    pub const BYTES: usize = BITS.div_ceil(8);
+    pub const BYTES: usize = {
+        // Raw byte views of `limbs` are sized by `BYTES`, so it must not be
+        // usable when `LIMBS` does not match `BITS`.
+        let _ = Self::LIMBS;
+        BITS.div_ceil(8)
+    };
 
     /// Access the underlying store as a little-endian slice of bytes.
     ///

@@ -5,7 +5,15 @@
 use crate::Uint;
 use bytemuck::{Pod, Zeroable};
 
-// Implement Zeroable for all `Uint` types.
+/// Implement Zeroable for all `Uint` types.
+///
+/// A zeroed `Uint` with a `LIMBS` that does not match `BITS` can not be viewed
+/// as bytes:
+///
+/// ```compile_fail,E0080
+/// let x: ruint::Uint<4096, 1> = bytemuck::Zeroable::zeroed();
+/// let _ = x.as_le_slice();
+/// ```
 unsafe impl<const BITS: usize, const LIMBS: usize> Zeroable for Uint<{ BITS }, { LIMBS }> {}
 
 // Implement the `Pod` trait for `Uint` types with a size that is a multiple of
