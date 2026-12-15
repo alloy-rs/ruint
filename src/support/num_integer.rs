@@ -68,7 +68,17 @@ impl<const BITS: usize, const LIMBS: usize> Integer for Uint<BITS, LIMBS> {
 
     #[inline]
     fn extended_gcd(&self, other: &Self) -> ExtendedGcd<Self> {
-        let (gcd, x, y, _sign) = <Self>::gcd_extended(*self, *other);
+        // `gcd_extended` returns non-negative coefficients with
+        // `gcd = self ⋅ x - other ⋅ y` if `sign` and
+        // `gcd = other ⋅ y - self ⋅ x` otherwise. `ExtendedGcd` promises
+        // `gcd = self ⋅ x + other ⋅ y`, which for an unsigned type holds modulo
+        // `2^BITS`, so negate the coefficient that carries the minus sign.
+        let (gcd, x, y, sign) = <Self>::gcd_extended(*self, *other);
+        let (x, y) = if sign {
+            (x, y.wrapping_neg())
+        } else {
+            (x.wrapping_neg(), y)
+        };
         ExtendedGcd { gcd, x, y }
     }
 
@@ -86,6 +96,28 @@ impl<const BITS: usize, const LIMBS: usize> Integer for Uint<BITS, LIMBS> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{const_for, nlimbs};
+    use proptest::{proptest, test_runner::Config};
+
+    #[test]
+    fn test_extended_gcd() {
+        // Bézout identity `gcd = a ⋅ x + b ⋅ y`, which holds modulo `2^BITS`.
+        let e = Integer::extended_gcd(&Uint::<64, 1>::from(12), &Uint::<64, 1>::from(8));
+        assert_eq!(e.gcd, Uint::<64, 1>::from(4));
+        assert_eq!(e.x, Uint::<64, 1>::from(1));
+        assert_eq!(e.y, Uint::<64, 1>::from(1).wrapping_neg());
+
+        const_for!(BITS in SIZES {
+            const LIMBS: usize = nlimbs(BITS);
+            type U = Uint<BITS, LIMBS>;
+            let config = Config { cases: 5, ..Default::default() };
+            proptest!(config, |(a: U, b: U)| {
+                let ExtendedGcd { gcd, x, y } = Integer::extended_gcd(&a, &b);
+                assert_eq!(gcd, a.gcd(b));
+                assert_eq!(a.wrapping_mul(x).wrapping_add(b.wrapping_mul(y)), gcd);
+            });
+        });
+    }
 
     #[test]
     fn test_is_even() {
